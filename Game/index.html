@@ -6,10 +6,10 @@
 <meta name="format-detection" content="telephone=no">
 <title>Starhive Defense</title>
 <style>
-@font-face{font-family:"Silkscreen";font-weight:400;src:url("fonts/Silkscreen-Regular.ttf") format("truetype");font-display:swap}
-@font-face{font-family:"Silkscreen";font-weight:700;src:url("fonts/Silkscreen-Bold.ttf") format("truetype");font-display:swap}
-@font-face{font-family:"Chakra Petch";font-weight:400;src:url("fonts/ChakraPetch-Regular.ttf") format("truetype");font-display:swap}
-@font-face{font-family:"Chakra Petch";font-weight:600;src:url("fonts/ChakraPetch-SemiBold.ttf") format("truetype");font-display:swap}
+@font-face{font-family:"Silkscreen";font-weight:400;src:url("fonts/silkscreen-latin-400-normal.woff2") format("woff2");font-display:swap}
+@font-face{font-family:"Silkscreen";font-weight:700;src:url("fonts/silkscreen-latin-700-normal.woff2") format("woff2");font-display:swap}
+@font-face{font-family:"Chakra Petch";font-weight:400;src:url("fonts/chakra-petch-latin-400-normal.woff2") format("woff2");font-display:swap}
+@font-face{font-family:"Chakra Petch";font-weight:600;src:url("fonts/chakra-petch-latin-600-normal.woff2") format("woff2");font-display:swap}
 html{box-sizing:border-box;height:100%;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);background:#07061a}
 body{margin:0;font-size:14px}
 [hidden]{display:none!important}
@@ -80,11 +80,21 @@ h2{font-size:2.1em;text-shadow:0 0 .25em var(--magenta)}
 .final b{font-family:var(--display);font-size:1.4em;font-weight:400;font-variant-numeric:tabular-nums}
 .newbest{margin:0;font-family:var(--display);color:var(--amber);font-size:.9em;animation:blink .8s steps(2) infinite}
 @keyframes blink{50%{opacity:.35}}
-.hudbtns{position:absolute;top:.5em;right:.5em;display:flex;gap:.35em}
+.hudbtns{position:absolute;top:.4em;right:.4em;display:flex;gap:.4em}
 .hudbtns button{
-  font-family:var(--display);font-size:.62em;min-width:3.6em;height:2.8em;
-  background:rgba(18,15,46,.8);color:var(--ink);border:1px solid #2b2566;border-radius:6px;cursor:pointer;
+  font-family:var(--display);font-size:.8em;min-width:3.5em;height:3.5em;padding:0 .5em;
+  background:rgba(18,15,46,.85);color:var(--ink);border:1px solid #4a428f;border-radius:8px;cursor:pointer;
 }
+/* about screen */
+#about{gap:.7em}
+#about .ver{margin:0;font-size:.9em;color:var(--ink)}
+#about .by{margin:0;font-size:.9em;color:var(--dim)}
+.mailrow{display:flex;align-items:center;gap:.6em;background:rgba(18,15,46,.85);border:1px solid #4a428f;border-radius:8px;padding:.45em .5em .45em .9em}
+.mailrow span{font-size:.95em;color:var(--ink)}
+.mailrow button{font-family:var(--display);font-size:.72em;background:var(--cyan);color:var(--void);border:0;border-radius:6px;padding:.75em .9em;cursor:pointer}
+.rows{display:grid;gap:.5em;width:100%;max-width:16em}
+.rows a{display:block;font-family:var(--display);font-size:.82em;color:var(--ink);text-decoration:none;background:rgba(18,15,46,.85);border:1px solid #4a428f;border-radius:8px;padding:.95em 1em}
+.rows a::after{content:" \203A";color:var(--cyan)}
 @media (prefers-reduced-motion:reduce){.newbest{animation:none}}
 </style>
 
@@ -110,13 +120,28 @@ h2{font-size:2.1em;text-shadow:0 0 .25em var(--magenta)}
       <p class="diffnote" id="diffNote"></p>
       <button class="btn" id="playBtn">Launch</button>
       <p class="power"><b style="color:var(--cyan)">T</b> triple shot · <b style="color:var(--amber)">R</b> rapid fire · <b style="color:var(--lime)">S</b> shield</p>
-      <p class="help">Drag anywhere to steer, hold to fire.<br>Keyboard: ← → to move, Space to fire, P to pause.</p>
+      <p class="help">Drag anywhere to steer, hold to fire.</p>
+      <button class="link" id="aboutBtn">About</button>
     </section>
 
     <section id="paused" class="screen" hidden>
       <h2>Paused</h2>
       <button class="btn" id="resumeBtn">Resume</button>
       <button class="link" id="quitBtn">Quit to title</button>
+      <button class="link" id="aboutBtn2">About</button>
+    </section>
+
+    <section id="about" class="screen" hidden>
+      <h2>About</h2>
+      <p class="ver"><b>Starhive Defense</b> <span id="appVer"></span></p>
+      <p class="by">Made by Maplewire Labs</p>
+      <div class="mailrow"><span>support@maplewirelabs.com</span><button id="copyBtn">Copy</button></div>
+      <div class="rows">
+        <a href="mailto:support@maplewirelabs.com?subject=Starhive%20Defense">Email support</a>
+        <a href="https://maplewirelabs.com/starhive/support/">Help and support</a>
+        <a href="https://maplewirelabs.com/starhive/privacy/">Privacy policy</a>
+      </div>
+      <button class="btn" id="aboutBack">Back</button>
     </section>
 
     <section id="over" class="screen" hidden>
@@ -271,6 +296,7 @@ TYPES.forEach(t => {
 
 /* ---------- sound ---------- */
 let ac = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem('starhive-muted') === '1'; } catch(e) {}
 function audio(){
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {} }
   if (!ac) return;
@@ -346,7 +372,7 @@ addEventListener('keydown', e => {
   if (['ArrowLeft','ArrowRight','ArrowUp','Space'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.code === 'KeyP' || e.code === 'Escape') { if (state === 'play') pause(); else if (state === 'pause') resume(); }
-  if ((e.code === 'Enter' || e.code === 'Space') && (state === 'title' || state === 'over') && !e.repeat) start();
+  if ((e.code === 'Enter' || e.code === 'Space') && (state === 'title' || state === 'over') && !e.repeat && $('about').hidden) start();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 // stop iOS long-press loupe, text selection and callouts on the playfield
@@ -718,7 +744,7 @@ function render(){
 }
 
 /* ---------- flow ---------- */
-const screens = { title:$('title'), pause:$('paused'), over:$('over') };
+const screens = { title:$('title'), pause:$('paused'), over:$('over'), about:$('about') };
 function show(name){
   for (const [k, el] of Object.entries(screens)) el.hidden = k !== name;
   $('hudbtns').hidden = state !== 'play';
@@ -740,16 +766,40 @@ $('playBtn').addEventListener('click', start);
 $('againBtn').addEventListener('click', start);
 $('resumeBtn').addEventListener('click', resume);
 $('pauseBtn').addEventListener('click', pause);
-$('quitBtn').addEventListener('click', () => { state = 'title'; S = null; show('title'); });
-$('menuBtn').addEventListener('click', () => { state = 'title'; S = null; show('title'); });
-$('muteBtn').addEventListener('click', () => { muted = !muted; $('muteBtn').textContent = muted ? 'OFF' : 'SND'; });
+function toTitle(){ state = 'title'; S = null; refreshNote(); show('title'); }
+$('quitBtn').addEventListener('click', toTitle);
+$('menuBtn').addEventListener('click', toTitle);
+function showMute(){ $('muteBtn').textContent = muted ? 'OFF' : 'SND'; $('muteBtn').setAttribute('aria-pressed', String(muted)); }
+$('muteBtn').addEventListener('click', () => {
+  muted = !muted; showMute();
+  try { localStorage.setItem('starhive-muted', muted ? '1' : '0'); } catch(e) {}
+});
+showMute();
+
+/* about screen */
+if (window.STARHIVE_VERSION) $('appVer').textContent = 'Version ' + window.STARHIVE_VERSION;
+let aboutFrom = 'title';
+function openAbout(from){ aboutFrom = from; show('about'); }
+$('aboutBtn').addEventListener('click', () => openAbout('title'));
+$('aboutBtn2').addEventListener('click', () => openAbout('pause'));
+$('aboutBack').addEventListener('click', () => show(aboutFrom));
+$('copyBtn').addEventListener('click', () => {
+  const addr = 'support@maplewirelabs.com';
+  let ok = false;
+  try { if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.copy) { window.webkit.messageHandlers.copy.postMessage(addr); ok = true; } } catch(e) {}
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(addr).catch(()=>{});
+  $('copyBtn').textContent = 'Copied';
+  setTimeout(() => { $('copyBtn').textContent = 'Copy'; }, 1500);
+});
+
 const diffBtns = document.querySelectorAll('.diff button');
+function refreshNote(){ $('diffNote').textContent = DIFF[diff].desc + ' · best ' + best; }
 function setDiff(d){
   diff = d;
   try { localStorage.setItem('starhive-diff', d); } catch(e) {}
   loadBest();
   diffBtns.forEach(b => { const on = b.dataset.diff === d; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-  $('diffNote').textContent = DIFF[d].desc + ' · best ' + best;
+  refreshNote();
 }
 diffBtns.forEach(b => b.addEventListener('click', () => { setDiff(b.dataset.diff); tone(660, 880, .06, 'square', .04); }));
 setDiff(diff);

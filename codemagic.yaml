@@ -13,15 +13,6 @@ workflows:
         bundle_identifier: io.starhive.defense   # CHANGE only if you changed it in project.yml too
       xcode: latest
     scripts:
-      - name: Download game fonts
-        script: |
-          cd Game/fonts
-          base="https://github.com/google/fonts/raw/main/ofl"
-          for f in silkscreen/Silkscreen-Regular.ttf silkscreen/Silkscreen-Bold.ttf \
-                   chakrapetch/ChakraPetch-Regular.ttf chakrapetch/ChakraPetch-SemiBold.ttf; do
-            curl -fsSL -O "$base/$f" || echo "Could not fetch $f, the game will use a fallback font"
-          done
-          ls -la
       - name: Generate Xcode project
         script: |
           brew install xcodegen
