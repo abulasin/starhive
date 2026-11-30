@@ -1,4 +1,4 @@
-# Cloud build for Starhive Defense. Runs on a Codemagic Mac, so you don't need one.
+# Cloud builds for Starhive Defense and Kablok. Run on a Codemagic Mac, so you do not need one.
 # Before the first build, set the two values marked CHANGE below.
 workflows:
   ios-release:
@@ -29,6 +29,43 @@ workflows:
             --scheme Starhive
     artifacts:
       - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
+
+  kablok-release:
+    name: Kablok iOS release
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    working_directory: kablok
+    integrations:
+      app_store_connect: Starhive key
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.programmer975.kablok
+      xcode: latest
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Set build number
+        script: |
+          agvtool new-version -all "${BUILD_NUMBER:-1}"
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Build app
+        script: |
+          xcode-project build-ipa \
+            --project Kablok.xcodeproj \
+            --scheme Kablok
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - kablok/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
     publishing:
       app_store_connect:
