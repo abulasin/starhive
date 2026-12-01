@@ -153,6 +153,7 @@ function deal(){
   }
 }
 function newGame(){
+  if (score > best){ best = score; try { localStorage.setItem('bloom-best', String(best)); } catch(e) {} }
   grid = new Array(N*N).fill(-1); score = 0; combo = 0; miss = 0; over = false; shown = 0;
   fx.clears = []; fx.pops = []; fx.petals = []; fx.texts = [];
   deal(); save(); updateHud(true);

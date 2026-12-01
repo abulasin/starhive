@@ -766,7 +766,7 @@ $('playBtn').addEventListener('click', start);
 $('againBtn').addEventListener('click', start);
 $('resumeBtn').addEventListener('click', resume);
 $('pauseBtn').addEventListener('click', pause);
-function toTitle(){ state = 'title'; S = null; refreshNote(); show('title'); }
+function toTitle(){ if (S && S.score > best){ best = S.score; saveBest(); } state = 'title'; S = null; refreshNote(); show('title'); }
 $('quitBtn').addEventListener('click', toTitle);
 $('menuBtn').addEventListener('click', toTitle);
 function showMute(){ $('muteBtn').textContent = muted ? 'OFF' : 'SND'; $('muteBtn').setAttribute('aria-pressed', String(muted)); }
