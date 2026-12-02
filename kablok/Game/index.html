@@ -76,6 +76,7 @@ button:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
       <h2>Paused</h2>
       <button class="btn" id="resumeBtn">Resume</button>
       <button class="btn2" id="newBtn">New game</button>
+      <button class="btn2" id="musicBtn">Music: On</button>
       <button class="btn2" id="soundBtn">Sound: On</button>
       <button class="btn2" id="aboutBtn">About</button>
       <p class="hint">Drag pieces onto the board.<br>Fill a row or column to clear it.</p>
@@ -137,8 +138,8 @@ function randomPiece(){
 }
 
 /* ---------- state ---------- */
-let grid, tray, score, combo, miss, best = 0, over = false, muted = false, shown = 0;
-try { best = parseInt(localStorage.getItem('bloom-best'),10) || 0; muted = localStorage.getItem('bloom-muted') === '1'; } catch(e) {}
+let grid, tray, score, combo, miss, best = 0, over = false, muted = false, musicOn = true, shown = 0;
+try { best = parseInt(localStorage.getItem('bloom-best'),10) || 0; muted = localStorage.getItem('bloom-muted') === '1'; musicOn = localStorage.getItem('bloom-music') !== '0'; } catch(e) {}
 const fx = { clears:[], pops:[], petals:[], texts:[], shake:0 };
 let drag = null;
 
@@ -183,6 +184,7 @@ function audio(){
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { return; } }
   if (ac.state !== 'running') ac.resume().catch(()=>{});
   if (!audio.ok){ try { const b = ac.createBuffer(1,1,22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); audio.ok = true; } catch(e) {} }
+  syncMusic();
 }
 function tone(f, dur, type='triangle', vol=.08, delay=0, f2){
   if (!ac || muted) return;
@@ -199,6 +201,97 @@ const sfx = {
     [1, 1.26, 1.5, 2].slice(0, Math.min(4, k+1)).forEach((m,i) => tone(base*m, .22, 'sine', .07, i*.06)); },
   over: () => [440, 370, 311, 262].forEach((f,i) => tone(f, .3, 'triangle', .07, i*.14)),
 };
+
+/* ---------- music ----------
+   Calm background music made on the fly. Melodies are random every time, and the
+   mood (key, chords, tempo) changes every 1 to 2 minutes, so it never loops. */
+const MOODS = [
+  { root: 0, prog: [[5,9,12,16],[4,7,11,14],[2,5,9,12],[0,4,7,11]], bpm: 64 },   // Fmaj7 Em7 Dm7 Cmaj7
+  { root: 2, prog: [[0,4,7,11],[9,12,16,19],[5,9,12,16],[7,11,14,17]], bpm: 60 },
+  { root: 7, prog: [[0,4,7,14],[5,9,12,16],[9,12,16,19],[5,9,14,16]], bpm: 68 },
+  { root: 5, prog: [[2,5,9,12],[7,11,14,17],[0,4,7,11],[9,12,16,19]], bpm: 58 },
+  { root: 9, prog: [[0,3,7,10],[5,8,12,15],[3,7,10,14],[8,12,15,19]], bpm: 62, minor: true },
+];
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+const music = (() => {
+  let bus = null, verb = null, timer = null, next = 0, step = 0, bar = 0, mood = null, moodEnd = 0, last = 72;
+  function makeVerb(){
+    const len = ac.sampleRate * 3.2, b = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++){ const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 2.6); }
+    const v = ac.createConvolver(); v.buffer = b; return v;
+  }
+  function pickMood(){
+    let m; do { m = MOODS[Math.floor(Math.random()*MOODS.length)]; } while (MOODS.length > 1 && m === mood);
+    mood = m; bar = 0; moodEnd = ac.currentTime + 60 + Math.random()*60;
+  }
+  function voice(f, t, dur, type, vol, attack, out, cutoff){
+    const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+    o.type = type; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = cutoff;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(out); o.start(t); o.stop(t + dur + .1);
+  }
+  function chord(t, beat){
+    const ch = mood.prog[bar % mood.prog.length], base = 48 + mood.root, len = beat * 8;
+    ch.forEach((n, i) => { const f = midi(base + n);
+      voice(f * Math.pow(2, -4/1200), t, len + 2.5, 'triangle', .022, 1.8, bus, 900);
+      voice(f * Math.pow(2, 5/1200), t + .05*i, len + 2.5, 'sine', .02, 2.2, bus, 1200); });
+    voice(midi(base - 12 + ch[0]), t, len + 1.5, 'sine', .05, .6, bus, 400);
+  }
+  function note(t, beat){
+    const ch = mood.prog[bar % mood.prog.length], base = 72 + mood.root;
+    const scale = mood.minor ? [0,3,5,7,10] : [0,2,4,7,9];
+    const opts = [];
+    for (let o = -12; o <= 12; o += 12) scale.forEach(x => { const n = base + x + o; if (n >= 64 && n <= 88) opts.push(n); });
+    ch.forEach(x => { const n = base + x; if (n <= 88) opts.push(n, n); });   // lean on chord tones
+    const near = opts.filter(n => Math.abs(n - last) <= 5);
+    const pool = near.length && Math.random() < .8 ? near : opts;
+    const n = pool[Math.floor(Math.random()*pool.length)]; last = n;
+    const f = midi(n), vol = .035 + Math.random()*.02;
+    voice(f, t, 2.4, 'sine', vol, .01, bus, 3000);
+    voice(f * 3, t, .5, 'sine', vol * .18, .005, bus, 5000);   // soft bell shimmer
+  }
+  function tick(){
+    if (!bus) return;
+    if (ac.currentTime > moodEnd && step % 16 === 0) pickMood();
+    const beat = 60 / mood.bpm, eighth = beat / 2;
+    while (next < ac.currentTime + .8){
+      if (step % 16 === 0){ chord(next, beat); bar++; }
+      const s = step % 16, rest = Math.floor(step / 64) % 4 === 3;   // breathe every 4th phrase
+      const p = rest ? .08 : (s % 4 === 0 ? .55 : s % 2 === 0 ? .3 : .12);
+      if (Math.random() < p) note(next + (Math.random()-.5)*.03, beat);
+      next += eighth; step++;
+    }
+  }
+  return {
+    get playing(){ return !!bus; },
+    start(){
+      if (bus || !ac) return;
+      if (!verb) { verb = makeVerb(); const vg = ac.createGain(); vg.gain.value = .55; verb.connect(vg).connect(ac.destination); }
+      bus = ac.createGain(); const dry = ac.createGain(); dry.gain.value = .7;
+      bus.gain.setValueAtTime(0.0001, ac.currentTime); bus.gain.exponentialRampToValueAtTime(.6, ac.currentTime + 4);
+      bus.connect(dry).connect(ac.destination); bus.connect(verb);
+      if (!mood) pickMood();
+      next = ac.currentTime + .2; step = 0;
+      timer = setInterval(tick, 200); tick();
+    },
+    stop(){
+      if (!bus) return;
+      const b = bus; bus = null; clearInterval(timer); timer = null;
+      b.gain.cancelScheduledValues(ac.currentTime); b.gain.setValueAtTime(b.gain.value, ac.currentTime);
+      b.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 1.2);
+      setTimeout(() => { try { b.disconnect(); } catch(e) {} }, 1500);
+      mood = null;
+    },
+  };
+})();
+function syncMusic(){
+  if (!ac) return;
+  const want = musicOn && !document.hidden;
+  if (want && ac.state !== 'running'){ ac.resume().then(() => { if (ac.state === 'running') syncMusic(); }, () => {}); return; }
+  if (want) music.start(); else music.stop();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ac) ac.resume().catch(()=>{}); syncMusic(); });
 
 /* ---------- layout ---------- */
 function resize(){
@@ -401,6 +494,9 @@ $('newBtn').addEventListener('click', () => { newGame(); });
 $('againBtn').addEventListener('click', () => { audio(); newGame(); });
 $('soundBtn').addEventListener('click', () => { muted = !muted; showSound(); try { localStorage.setItem('bloom-muted', muted ? '1' : '0'); } catch(e) {} if (!muted){ audio(); sfx.pick(); } });
 showSound();
+const showMusic = () => { $('musicBtn').textContent = 'Music: ' + (musicOn ? 'On' : 'Off'); };
+$('musicBtn').addEventListener('click', () => { musicOn = !musicOn; showMusic(); try { localStorage.setItem('bloom-music', musicOn ? '1' : '0'); } catch(e) {} audio(); syncMusic(); });
+showMusic();
 if (window.APP_VERSION) $('appVer').textContent = 'Version ' + window.APP_VERSION;
 $('aboutBtn').addEventListener('click', () => { $('menu').hidden = true; $('about').hidden = false; });
 $('aboutBack').addEventListener('click', () => { $('about').hidden = true; $('menu').hidden = false; });
