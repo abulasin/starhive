@@ -174,9 +174,12 @@ const rot = cells => norm(cells.map(([x,y]) => [-y, x]));
 FAM.forEach(f => { f.rots = []; let c = norm(f.s);
   for (let i=0;i<4;i++){ const k = JSON.stringify(c); if (!f.rots.some(r => JSON.stringify(r) === k)) f.rots.push(c); c = rot(c); } });
 const TOTALW = FAM.reduce((s,f)=>s+f.w, 0);
-function randomPiece(){
-  let r = Math.random()*TOTALW, f = FAM[0];
-  for (const F of FAM){ if ((r -= F.w) < 0){ f = F; break; } }
+function randomPiece(fill = 0){
+  // big pieces (5+ squares) get rarer as the board fills up
+  const k = fill > .55 ? .3 : fill > .4 ? .6 : 1;
+  const wt = F => F.s.length >= 5 ? F.w * k : F.w;
+  let r = Math.random()*FAM.reduce((t,F)=>t+wt(F),0), f = FAM[0];
+  for (const F of FAM){ if ((r -= wt(F)) < 0){ f = F; break; } }
   const cells = f.rots[Math.floor(Math.random()*f.rots.length)];
   return { cells, color:f.c, w:Math.max(...cells.map(c=>c[0]))+1, h:Math.max(...cells.map(c=>c[1]))+1 };
 }
@@ -191,11 +194,46 @@ const fits = (p, gx, gy) => p.cells.every(([x,y]) => { const X = gx+x, Y = gy+y;
   return X>=0 && Y>=0 && X<N && Y<N && grid[Y*N+X] < 0; });
 const anyFit = p => { for (let y=0;y<=N-p.h;y++) for (let x=0;x<=N-p.w;x++) if (fits(p,x,y)) return true; return false; };
 
-function deal(){
-  for (let t=0;t<30;t++){
-    tray = [randomPiece(), randomPiece(), randomPiece()];
-    if (tray.some(anyFit)) break;
+/* Fair dealing: every set of 3 can always be placed in some order, and on a
+   crowded board at least one piece can clear a line. */
+function placeOn(g, p, gx, gy){
+  for (const [x,y] of p.cells) g[(gy+y)*N + gx+x] = 1;
+  const rows = [], cols = [];
+  for (let r=0;r<N;r++){ let f = true; for (let c=0;c<N;c++) if (g[r*N+c] < 0){ f = false; break; } if (f) rows.push(r); }
+  for (let c=0;c<N;c++){ let f = true; for (let r=0;r<N;r++) if (g[r*N+c] < 0){ f = false; break; } if (f) cols.push(c); }
+  for (const r of rows) for (let c=0;c<N;c++) g[r*N+c] = -1;
+  for (const c of cols) for (let r=0;r<N;r++) g[r*N+c] = -1;
+  return rows.length + cols.length;
+}
+const fitsOn = (g, p, gx, gy) => p.cells.every(([x,y]) => g[(gy+y)*N + gx+x] < 0);
+function tryTray(set){
+  // greedy check over all 6 orders: place each piece where it clears the most lines
+  const orders = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+  let ok = false, lines = 0;
+  for (const o of orders){
+    const g = grid.slice(); let total = 0, good = true;
+    for (const i of o){
+      const p = set[i]; let bestK = -1, bx = 0, by = 0;
+      for (let y=0;y<=N-p.h;y++) for (let x=0;x<=N-p.w;x++) if (fitsOn(g,p,x,y)){
+        const k = placeOn(g.slice(), p, x, y); if (k > bestK){ bestK = k; bx = x; by = y; } }
+      if (bestK < 0){ good = false; break; }
+      total += placeOn(g, p, bx, by);
+    }
+    if (good){ ok = true; lines = Math.max(lines, total); if (lines) break; }
   }
+  return { ok, lines };
+}
+function deal(){
+  const fill = grid.filter(v => v >= 0).length / (N*N), crowded = fill > .4;
+  let pick = null, pickScore = -1;
+  for (let t=0;t<120;t++){
+    const set = [randomPiece(fill), randomPiece(fill), randomPiece(fill)];
+    const r = tryTray(set);
+    if (r.ok && (!crowded || r.lines > 0)){ pick = set; break; }
+    const sc = (r.ok ? 2 : 0) + (r.lines ? 1 : 0) + (set.some(anyFit) ? 1 : 0);
+    if (sc > pickScore){ pickScore = sc; pick = set; }
+  }
+  tray = pick;
 }
 function newGame(){
   if (score > best){ best = score; try { localStorage.setItem('bloom-best', String(best)); } catch(e) {} }
