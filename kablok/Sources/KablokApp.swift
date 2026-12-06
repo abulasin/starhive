@@ -49,6 +49,7 @@ struct GameView: UIViewRepresentable {
 
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
+        context.coordinator.webView = web
         web.isOpaque = false
         web.backgroundColor = voidColor
         web.scrollView.backgroundColor = voidColor
@@ -67,6 +68,48 @@ struct GameView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        weak var webView: WKWebView?
+
+        // Tell the game when the app leaves and comes back, so the music restarts
+        // after the app was swiped away to the background.
+        override init() {
+            super.init()
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(appActive),
+                               name: UIApplication.didBecomeActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(appInactive),
+                               name: UIApplication.willResignActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(audioInterrupted(_:)),
+                               name: AVAudioSession.interruptionNotification, object: nil)
+        }
+
+        @objc func appActive() {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            webView?.evaluateJavaScript("window.appResumed && window.appResumed()", completionHandler: nil)
+        }
+
+        @objc func appInactive() {
+            webView?.evaluateJavaScript("window.appPaused && window.appPaused()", completionHandler: nil)
+        }
+
+        // A phone call or alarm can cut the sound while the app stays open.
+        @objc func audioInterrupted(_ note: Notification) {
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            DispatchQueue.main.async {
+                if type == .began {
+                    self.appInactive()
+                } else if UIApplication.shared.applicationState == .active {
+                    self.appActive()
+                }
+            }
+        }
+
+        // If iOS closes the game page in the background, load it again.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.reload()
+        }
+
         // Web and email links open in Safari and Mail; the game itself stays in the app.
         func webView(_ webView: WKWebView,
                      decidePolicyFor navigationAction: WKNavigationAction,

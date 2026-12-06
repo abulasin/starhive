@@ -283,8 +283,9 @@ function load(){
 }
 
 /* ---------- sound ---------- */
-let ac = null;
+let ac = null, away = false;
 function audio(){
+  if (ac && (ac.state === 'closed' || ac.state === 'interrupted')) resetAudio();
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { return; } }
   if (ac.state !== 'running') ac.resume().catch(()=>{});
   if (!audio.ok){ try { const b = ac.createBuffer(1,1,22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); audio.ok = true; } catch(e) {} }
@@ -307,27 +308,64 @@ const sfx = {
 };
 
 /* ---------- music ----------
-   Calm background music made on the fly. Melodies are random every time, and the
-   mood (key, chords, tempo) changes every 1 to 2 minutes, so it never loops. */
-const MOODS = [
-  { root: 0, prog: [[5,9,12,16],[4,7,11,14],[2,5,9,12],[0,4,7,11]], bpm: 64 },   // Fmaj7 Em7 Dm7 Cmaj7
-  { root: 2, prog: [[0,4,7,11],[9,12,16,19],[5,9,12,16],[7,11,14,17]], bpm: 60 },
-  { root: 7, prog: [[0,4,7,14],[5,9,12,16],[9,12,16,19],[5,9,14,16]], bpm: 68 },
-  { root: 5, prog: [[2,5,9,12],[7,11,14,17],[0,4,7,11],[9,12,16,19]], bpm: 58 },
-  { root: 9, prog: [[0,3,7,10],[5,8,12,15],[3,7,10,14],[8,12,15,19]], bpm: 62, minor: true },
-];
+   Calm background music made on the fly. Each song has its own key, scale, tempo,
+   instrument, backing style and melody theme. After 1 to 2 minutes it fades out
+   and a clearly different song starts, so it never gets repetitive. */
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+const SCALES = [
+  [0,2,4,5,7,9,11],   // major
+  [0,2,4,6,7,9,11],   // lydian (dreamy)
+  [0,2,4,5,7,9,10],   // mixolydian (warm)
+  [0,2,3,5,7,9,10],   // dorian (soft minor)
+  [0,2,3,5,7,8,10],   // minor
+];
+const PROGS = [[0,5,3,4],[0,3,0,4],[5,3,0,4],[0,4,5,3],[0,1,0,1],[3,4,0,0],[0,5,1,4],[0,3,5,4],[0,2,3,4],[0,3,1,4]];
+const INSTS = ['bell','musicbox','pluck','marimba','flute','keys'];
+const LEAD_BASE = { bell: 72, musicbox: 79, pluck: 67, marimba: 69, flute: 72, keys: 67 };
+const STYLES = ['pad','arp','pulse'];
+const ARP = [0,1,2,3,2,1,2,1];
 const music = (() => {
-  let bus = null, verb = null, timer = null, next = 0, step = 0, bar = 0, mood = null, moodEnd = 0, last = 72;
+  let bus = null, verb = null, sg = null, timer = null, next = 0, step = 0, song = null, songEnd = 0;
+  const rnd = n => Math.floor(Math.random()*n);
+  const pick = (a, not) => { let x, n = 0; do { x = a[rnd(a.length)]; } while (x === not && ++n < 20); return x; };
   function makeVerb(){
     const len = ac.sampleRate * 3.2, b = ac.createBuffer(2, len, ac.sampleRate);
     for (let c = 0; c < 2; c++){ const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 2.6); }
     const v = ac.createConvolver(); v.buffer = b; return v;
   }
-  function pickMood(){
-    let m; do { m = MOODS[Math.floor(Math.random()*MOODS.length)]; } while (MOODS.length > 1 && m === mood);
-    mood = m; bar = 0; moodEnd = ac.currentTime + 60 + Math.random()*60;
+  // A melody theme: 2 bars of eighth notes. Notes are scale steps above the current chord,
+  // so the same theme follows the chords. Strong beats land on chord tones.
+  function makeMotif(){
+    const m = new Array(16).fill(null);
+    let deg = [0,2,4][rnd(3)], i = 0;
+    while (i < 16){
+      const strong = i % 4 === 0;
+      if (i === 0 || Math.random() < (strong ? .75 : .35)){
+        if (strong){ const c = [-3,0,2,4,7,9].filter(x => Math.abs(x - deg) <= 3); deg = c.length ? c[rnd(c.length)] : 2; }
+        else deg += [-2,-1,-1,1,1,2][rnd(6)];
+        deg = Math.max(-3, Math.min(9, deg));
+        const len = Math.min(16 - i, Math.random() < .45 ? 1 : Math.random() < .6 ? 2 : 3);
+        m[i] = { deg, len }; i += len;
+      } else i++;
+    }
+    return m;
   }
+  function vary(m){
+    const v = m.map(e => e && { ...e }), idx = v.map((e,i) => e ? i : -1).filter(i => i > 0);
+    for (let k = 0; k < 2 && idx.length; k++){ const e = v[idx[rnd(idx.length)]]; e.deg = Math.max(-3, Math.min(9, e.deg + [-2,-1,1,2][rnd(4)])); }
+    return v;
+  }
+  function newSong(prev){
+    let bpm, root;
+    do { bpm = 56 + rnd(36); } while (prev && Math.abs(bpm - prev.bpm) < 10);
+    do { root = rnd(12) - 5; } while (prev && root === prev.root);
+    const s = { inst: pick(INSTS, prev && prev.inst), scale: pick(SCALES, prev && prev.scale), style: pick(STYLES, prev && prev.style),
+                prog: pick(PROGS, prev && prev.prog), bpm, root, bar: 0, chord: [], chordDeg: 0, cur: 0 };
+    s.eighth = 30 / bpm;
+    s.motifs = [makeMotif(), makeMotif()]; s.motifs.push(vary(s.motifs[0]));
+    return s;
+  }
+  const degNote = (d, base) => { const sc = song.scale, i = ((d % 7) + 7) % 7; return base + song.root + Math.floor(d / 7) * 12 + sc[i]; };
   function voice(f, t, dur, type, vol, attack, out, cutoff){
     const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
     o.type = type; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = cutoff;
@@ -335,36 +373,68 @@ const music = (() => {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(lp).connect(g).connect(out); o.start(t); o.stop(t + dur + .1);
   }
-  function chord(t, beat){
-    const ch = mood.prog[bar % mood.prog.length], base = 48 + mood.root, len = beat * 8;
-    ch.forEach((n, i) => { const f = midi(base + n);
-      voice(f * Math.pow(2, -4/1200), t, len + 2.5, 'triangle', .022, 1.8, bus, 900);
-      voice(f * Math.pow(2, 5/1200), t + .05*i, len + 2.5, 'sine', .02, 2.2, bus, 1200); });
-    voice(midi(base - 12 + ch[0]), t, len + 1.5, 'sine', .05, .6, bus, 400);
+  function flute(f, t, dur, vol, out){
+    const o = ac.createOscillator(), g = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
+    o.type = 'sine'; o.frequency.value = f; lfo.frequency.value = 5;
+    lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * .006, t + .4);
+    lfo.connect(lg).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .09);
+    g.gain.setValueAtTime(vol, t + dur * .6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + .4);
+    o.connect(g).connect(out); o.start(t); lfo.start(t); o.stop(t + dur + .5); lfo.stop(t + dur + .5);
   }
-  function note(t, beat){
-    const ch = mood.prog[bar % mood.prog.length], base = 72 + mood.root;
-    const scale = mood.minor ? [0,3,5,7,10] : [0,2,4,7,9];
-    const opts = [];
-    for (let o = -12; o <= 12; o += 12) scale.forEach(x => { const n = base + x + o; if (n >= 64 && n <= 88) opts.push(n); });
-    ch.forEach(x => { const n = base + x; if (n <= 88) opts.push(n, n); });   // lean on chord tones
-    const near = opts.filter(n => Math.abs(n - last) <= 5);
-    const pool = near.length && Math.random() < .8 ? near : opts;
-    const n = pool[Math.floor(Math.random()*pool.length)]; last = n;
-    const f = midi(n), vol = .035 + Math.random()*.02;
-    voice(f, t, 2.4, 'sine', vol, .01, bus, 3000);
-    voice(f * 3, t, .5, 'sine', vol * .18, .005, bus, 5000);   // soft bell shimmer
+  function lead(f, t, len){
+    const v = .038 + Math.random()*.015, out = sg;
+    switch (song.inst){
+      case 'bell':     voice(f, t, 2.4, 'sine', v, .01, out, 3000); voice(f*3, t, .5, 'sine', v*.18, .005, out, 5000); break;
+      case 'musicbox': voice(f, t, 1.6, 'sine', v*.8, .003, out, 6000); voice(f*2, t, .6, 'sine', v*.2, .003, out, 6000); voice(f*3, t, .25, 'sine', v*.07, .002, out, 7000); break;
+      case 'pluck':    voice(f, t, .9, 'triangle', v*1.1, .004, out, 1800); voice(f*2, t, .25, 'sine', v*.15, .003, out, 3000); break;
+      case 'marimba':  voice(f, t, .75, 'sine', v*1.2, .004, out, 4000); voice(f*4, t, .12, 'sine', v*.3, .002, out, 6000); break;
+      case 'flute':    flute(f, t, Math.max(len * song.eighth * 1.2, .5), v*.85, out); break;
+      default:         voice(f, t, 1.8, 'sine', v, .008, out, 2500); voice(f*2, t, .9, 'triangle', v*.12, .006, out, 2000);
+    }
+  }
+  function barStart(t){
+    const b = song.bar++, cd = song.prog[b % song.prog.length], barLen = song.eighth * 8;
+    song.cur = b; song.chordDeg = cd;
+    song.chord = [0,2,4,6].map(x => degNote(cd + x, 48));
+    if (b > 0 && b % 10 === 0){ song.motifs[2] = vary(song.motifs[0]); if (b % 20 === 0) song.motifs[1] = makeMotif(); }
+    voice(midi(degNote(cd, 36)), t, barLen + 1.5, 'sine', .05, .6, sg, 400);   // bass
+    if (song.style === 'pad')
+      song.chord.forEach((n, i) => { const f = midi(n);
+        voice(f * Math.pow(2, -4/1200), t, barLen + 2.5, 'triangle', .022, 1.8, sg, 900);
+        voice(f * Math.pow(2, 5/1200), t + .05*i, barLen + 2.5, 'sine', .02, 2.2, sg, 1200); });
+    else if (song.style === 'pulse')
+      song.chord.forEach(n => voice(midi(n), t, barLen + 1, 'sine', .012, 1.2, sg, 700));   // quiet bed under the pulses
+  }
+  function stepNotes(t){
+    const s = step % 8, b = song.cur;
+    if (song.style === 'arp') voice(midi(song.chord[ARP[s]] + 12), t, song.eighth * 2.2, 'triangle', .016, .005, sg, 1400);
+    if (song.style === 'pulse' && s % 4 === 0) song.chord.forEach(n => voice(midi(n + 12), t, song.eighth * 3, 'sine', .014, .01, sg, 2000));
+    const phrase = Math.floor(b / 2) % 5;   // A A B A' then a quiet phrase to breathe
+    if (phrase === 4){ if (s % 4 === 0 && Math.random() < .15) lead(midi(degNote(song.chordDeg + [0,2,4][rnd(3)], LEAD_BASE[song.inst])), t, 2); return; }
+    const e = song.motifs[[0,0,1,2][phrase]][(b % 2) * 8 + s];
+    if (e) lead(midi(degNote(song.chordDeg + e.deg, LEAD_BASE[song.inst])), t + (Math.random()-.5)*.02, e.len);
+  }
+  function begin(at){
+    sg = ac.createGain(); sg.gain.setValueAtTime(0.0001, at); sg.gain.exponentialRampToValueAtTime(1, at + 2); sg.connect(bus);
+    song = newSong(song); next = at; step = 0; songEnd = at + 60 + Math.random()*60;
   }
   function tick(){
     if (!bus) return;
-    if (ac.currentTime > moodEnd && step % 16 === 0) pickMood();
-    const beat = 60 / mood.bpm, eighth = beat / 2;
     while (next < ac.currentTime + .8){
-      if (step % 16 === 0){ chord(next, beat); bar++; }
-      const s = step % 16, rest = Math.floor(step / 64) % 4 === 3;   // breathe every 4th phrase
-      const p = rest ? .08 : (s % 4 === 0 ? .55 : s % 2 === 0 ? .3 : .12);
-      if (Math.random() < p) note(next + (Math.random()-.5)*.03, beat);
-      next += eighth; step++;
+      if (step % 8 === 0){
+        if (next > songEnd){   // song is over: fade it out, short pause, then a new one
+          const old = sg, now = ac.currentTime;
+          old.gain.cancelScheduledValues(now); old.gain.setValueAtTime(Math.max(old.gain.value, .0001), now);
+          old.gain.exponentialRampToValueAtTime(0.0001, now + 3);
+          setTimeout(() => { try { old.disconnect(); } catch(e) {} }, 4000);
+          begin(now + 4 + Math.random()*2);
+          return;
+        }
+        barStart(next);
+      }
+      stepNotes(next);
+      next += song.eighth; step++;
     }
   }
   return {
@@ -375,8 +445,7 @@ const music = (() => {
       bus = ac.createGain(); const dry = ac.createGain(); dry.gain.value = .7;
       bus.gain.setValueAtTime(0.0001, ac.currentTime); bus.gain.exponentialRampToValueAtTime(.6, ac.currentTime + 4);
       bus.connect(dry).connect(ac.destination); bus.connect(verb);
-      if (!mood) pickMood();
-      next = ac.currentTime + .2; step = 0;
+      begin(ac.currentTime + .2);
       timer = setInterval(tick, 200); tick();
     },
     stop(){
@@ -385,17 +454,31 @@ const music = (() => {
       b.gain.cancelScheduledValues(ac.currentTime); b.gain.setValueAtTime(b.gain.value, ac.currentTime);
       b.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 1.2);
       setTimeout(() => { try { b.disconnect(); } catch(e) {} }, 1500);
-      mood = null;
     },
+    reset(){ clearInterval(timer); timer = null; bus = null; verb = null; sg = null; },   // forget the old audio engine
   };
 })();
 function syncMusic(){
   if (!ac) return;
-  const want = musicOn && !document.hidden;
-  if (want && ac.state !== 'running'){ ac.resume().then(() => { if (ac.state === 'running') syncMusic(); }, () => {}); return; }
+  const want = musicOn && !document.hidden && !away;
+  if (want && ac.state !== 'running'){ ac.resume().then(() => { if (ac && ac.state === 'running') syncMusic(); }, () => {}); return; }
   if (want) music.start(); else music.stop();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && ac) ac.resume().catch(()=>{}); syncMusic(); });
+/* Leaving and coming back. iOS can leave the old audio engine stuck and silent after
+   the app was in the background, so on return a fresh one is made. The iPhone app
+   also calls appPaused and appResumed directly. */
+function resetAudio(){
+  music.reset();
+  if (ac) { try { ac.close(); } catch(e) {} }
+  ac = null; audio.ok = false;
+}
+function goAway(){ away = true; music.stop(); }
+function comeBack(){
+  if (!away) return;
+  away = false; resetAudio(); audio();
+}
+window.appPaused = goAway; window.appResumed = comeBack;
+document.addEventListener('visibilitychange', () => { if (document.hidden) goAway(); else comeBack(); });
 
 /* ---------- layout ---------- */
 function resize(){
