@@ -1,4 +1,6 @@
 # XcodeGen spec. The cloud build turns this into Kablok.xcodeproj.
+# The app is called Kubzi on the App Store and home screen. "Kablok" stays only
+# as the internal project, scheme and bundle ID name, so signing and saves keep working.
 # To change the app's ID, edit PRODUCT_BUNDLE_IDENTIFIER here AND bundle_identifier in codemagic.yaml.
 name: Kablok
 options:
@@ -19,7 +21,7 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: Kablok
+        CFBundleDisplayName: Kubzi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.puzzle-games
@@ -37,7 +39,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.programmer975.kablok
         PRODUCT_NAME: Kablok
-        MARKETING_VERSION: "1.1.1"
+        MARKETING_VERSION: "1.2.0"
         CURRENT_PROJECT_VERSION: "1"
         VERSIONING_SYSTEM: apple-generic
         TARGETED_DEVICE_FAMILY: "1"
