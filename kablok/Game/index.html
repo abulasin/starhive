@@ -285,11 +285,17 @@ function load(){
 /* ---------- sound ---------- */
 let ac = null, away = false;
 function audio(){
-  if (ac && (ac.state === 'closed' || ac.state === 'interrupted')) resetAudio();
+  // A stuck engine (iOS after the background: says running but time stands still,
+  // or interrupted) is replaced on the next tap, when iOS allows sound to start.
+  if (ac && (audio.stuck || ac.state === 'closed' || ac.state === 'interrupted')) resetAudio();
+  audio.stuck = false;
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { return; } }
   if (ac.state !== 'running') ac.resume().catch(()=>{});
   if (!audio.ok){ try { const b = ac.createBuffer(1,1,22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); audio.ok = true; } catch(e) {} }
   syncMusic();
+  // After each tap, make sure the music really plays (at most once a second)
+  const now = Date.now();
+  if (musicOn && now - (audio.checked || 0) > 1000) { audio.checked = now; setTimeout(checkStuck, 900); }
 }
 function tone(f, dur, type='triangle', vol=.08, delay=0, f2){
   if (!ac || muted) return;
@@ -475,7 +481,21 @@ function resetAudio(){
 function goAway(){ away = true; music.stop(); }
 function comeBack(){
   if (!away) return;
-  away = false; resetAudio(); audio();
+  away = false;
+  // iOS turns the sound back on a moment after the app is back, so wait before
+  // making the fresh engine. Then check it really plays.
+  clearTimeout(comeBack.t);
+  comeBack.t = setTimeout(() => { if (away) return; resetAudio(); audio(); setTimeout(checkStuck, 1200); }, 450);
+}
+// Music should be playing: if the engine's clock doesn't move, it's stuck and
+// gets replaced on the next tap.
+function checkStuck(){
+  if (!ac || away || document.hidden || !musicOn) return;
+  const t0 = ac.currentTime;
+  setTimeout(() => {
+    if (!ac || away || document.hidden) return;
+    if (ac.state !== 'running' || ac.currentTime === t0) { audio.stuck = true; ac.resume().catch(()=>{}); }
+  }, 600);
 }
 window.appPaused = goAway; window.appResumed = comeBack;
 document.addEventListener('visibilitychange', () => { if (document.hidden) goAway(); else comeBack(); });
